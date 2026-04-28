@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Wikipedia Notability Checker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=DM+Sans:opsz,wght@9..40,400;9..40,500&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #fafaf8;
+    --surface: #ffffff;
+    --border: #e4e2db;
+    --border-mid: #cccac2;
+    --text: #1a1a18;
+    --text-mid: #5a5a54;
+    --text-muted: #8a8a82;
+    --radius: 10px;
+    --radius-lg: 14px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111110;
+      --surface: #1e1e1b;
+      --border: #2e2e2a;
+      --border-mid: #3a3a36;
+      --text: #f0efe8;
+      --text-mid: #aaa99f;
+      --text-muted: #6e6e66;
+    }
+  }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 3rem 1rem 5rem;
+  }
+
+  .container { width: 100%; max-width: 640px; }
+
+  .masthead {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 1.25rem;
+    margin-bottom: 2rem;
+  }
+  .masthead h1 {
+    font-family: 'Libre Baskerville', serif;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: -0.3px;
+  }
+  .masthead p { font-size: 14px; color: var(--text-muted); margin-top: 5px; line-height: 1.5; }
+
+  .search-row { display: flex; gap: 8px; margin-bottom: 2rem; }
+
+  #name-input {
+    flex: 1;
+    height: 44px;
+    font-size: 15px;
+    padding: 0 14px;
+    border: 1px solid var(--border-mid);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  #name-input:focus { border-color: var(--text-mid); }
+
+  #check-btn {
+    height: 44px;
+    padding: 0 20px;
+    font-size: 14px;
+    font-weight: 500;
+    font-family: 'DM Sans', sans-serif;
+    background: var(--text);
+    color: var(--surface);
+    border: none;
+    border-radius: var(--radius);
+    cursor: pointer;
+    transition: opacity 0.15s, transform 0.1s;
+    white-space: nowrap;
+  }
+  #check-btn:hover { opacity: 0.82; }
+  #check-btn:active { transform: scale(0.98); }
+  #check-btn:disabled { opacity: 0.35; cursor: default; }
+
+  .loading-state {
+    display: flex; align-items: center; gap: 10px;
+    color: var(--text-muted); font-size: 14px; padding: 1rem 0;
+  }
+  .spinner {
+    width: 16px; height: 16px;
+    border: 1.5px solid var(--border-mid);
+    border-top-color: var(--text-mid);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    flex-shrink: 0;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .verdict-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1.5rem;
+    margin-bottom: 1rem;
+    animation: fadeUp 0.25s ease;
+  }
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .verdict-header {
+    display: flex; align-items: flex-start;
+    justify-content: space-between; gap: 14px;
+    margin-bottom: 1.25rem;
+  }
+  .verdict-topic {
+    font-family: 'Libre Baskerville', serif;
+    font-size: 19px; font-weight: 700;
+    color: var(--text); line-height: 1.3;
+  }
+  .verdict-type { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+
+  .verdict-badge {
+    padding: 5px 13px; border-radius: 20px;
+    font-size: 12px; font-weight: 500;
+    white-space: nowrap; flex-shrink: 0; margin-top: 2px;
+  }
+  .badge-vln  { background: #e6f4d8; color: #2e6010; }
+  .badge-ln   { background: #daeeff; color: #0f4b88; }
+  .badge-bl   { background: #fef3d8; color: #7a4a08; }
+  .badge-lnn  { background: #fdebd8; color: #8a3010; }
+  .badge-vlnn { background: #fde8e8; color: #8a1f1f; }
+
+  .confidence-row {
+    display: flex; align-items: center; gap: 12px;
+    margin-bottom: 1.25rem;
+  }
+  .conf-label { font-size: 12px; color: var(--text-muted); min-width: 70px; }
+  .conf-track { flex: 1; height: 3px; background: var(--border); border-radius: 2px; overflow: hidden; }
+  .conf-fill {
+    height: 100%; border-radius: 2px; background: var(--text);
+    width: 0%; transition: width 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .conf-pct { font-size: 13px; font-weight: 500; color: var(--text); min-width: 34px; text-align: right; }
+
+  .divider { height: 1px; background: var(--border); margin: 1rem 0; }
+
+  .section-label {
+    font-size: 11px; font-weight: 500;
+    text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--text-muted); margin-bottom: 8px;
+  }
+  .section-body { font-size: 14px; color: var(--text-mid); line-height: 1.75; }
+  .section-body p { margin-bottom: 4px; }
+
+  .source-item { margin-bottom: 12px; }
+  .source-name { font-weight: 500; color: var(--text); font-size: 14px; }
+  .source-scores { font-size: 12px; color: var(--text-muted); margin-top: 1px; }
+  .source-why { font-size: 13px; color: var(--text-mid); margin-top: 2px; line-height: 1.6; }
+
+  .weak-item { display: flex; gap: 8px; margin-bottom: 6px; align-items: flex-start; }
+  .weak-dot { flex-shrink: 0; margin-top: 7px; width: 4px; height: 4px; border-radius: 50%; background: var(--text-muted); }
+
+  .bottom-line { font-size: 15px; color: var(--text); line-height: 1.65; }
+
+  .clarify-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); padding: 1.25rem 1.5rem;
+    animation: fadeUp 0.2s ease;
+  }
+  .clarify-q { font-size: 14px; color: var(--text); line-height: 1.6; margin-bottom: 12px; }
+  .clarify-row { display: flex; gap: 8px; }
+
+  #clarify-input {
+    flex: 1; height: 38px; font-size: 14px; padding: 0 12px;
+    border: 1px solid var(--border-mid); border-radius: var(--radius);
+    background: var(--bg); color: var(--text);
+    font-family: 'DM Sans', sans-serif; outline: none;
+  }
+  #clarify-submit {
+    height: 38px; padding: 0 16px; font-size: 13px; font-weight: 500;
+    font-family: 'DM Sans', sans-serif;
+    background: var(--text); color: var(--surface);
+    border: none; border-radius: var(--radius); cursor: pointer;
+  }
+
+  .error-msg { font-size: 14px; color: #a32d2d; padding: 0.75rem 0; }
+
+  .new-search-btn {
+    font-size: 13px; color: var(--text-muted); background: none;
+    border: none; cursor: pointer; padding: 0; text-decoration: underline;
+    font-family: 'DM Sans', sans-serif; margin-top: 1rem; display: block;
+  }
+  .new-search-btn:hover { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="masthead">
+    <h1>Wikipedia notability checker</h1>
+    <p>Enter any person, company, product, or topic to assess whether it qualifies for a Wikipedia article.</p>
+  </div>
+
+  <div class="search-row">
+    <input type="text" id="name-input" placeholder="e.g. Bridgewater Associates, Sam Altman, Lena Fischer…" autocomplete="off" />
+    <button id="check-btn">Check →</button>
+  </div>
+
+  <div id="result-area"></div>
+</div>
+
+<script>
+const SYSTEM_PROMPT = `You are an expert Wikipedia notability evaluator and deletion-review analyst.
+
+Your task: determine whether a named topic is likely to qualify for a standalone Wikipedia article.
+
+Do not ask for sources up front. Begin with the topic name alone. Only ask a clarifying question when the name is genuinely ambiguous — multiple well-known entities share it, or it is unclear whether it refers to a person, company, album, app, etc.
+
+Evaluate against Wikipedia's General Notability Guideline (GNG): a topic is likely notable when multiple sources exist that are (1) reliable, (2) independent of the subject, and (3) providing significant coverage. Default to skepticism in borderline cases.
+
+Reliable: established newspapers, magazines, books, academic presses, major industry publications. Exclude self-published material, press releases, company sites, LinkedIn, social profiles, directory entries (Bloomberg stub pages, Crunchbase, ZoomInfo), wire-distributed PR.
+Independent: not published by or for the subject, not sponsored, not promotional.
+Significant: a full article, profile, feature, or substantial multi-paragraph discussion focused on the subject — not a passing mention, a quote in a roundup, or a database row.
+
+CRITICAL FORMATTING RULES — follow exactly:
+1. Use plain prose throughout. No markdown. No asterisks. No ** bold **. No leading dashes or hyphens as bullets.
+2. BEST_EVIDENCE: number each source. Format each entry on a single line exactly as:
+   N. Source name. Reliability X/5 | Independence X/5 | Depth X/5. One sentence explaining why it matters or does not.
+3. WEAK_EVIDENCE: one item per line, plain text, no leading characters.
+4. All other multi-line fields: plain prose paragraphs only.
+5. Every section header must appear alone on its own line in ALL_CAPS exactly as listed below.
+
+OUTPUT FORMAT — use these exact headers:
+
+TOPIC: [name]
+IDENTIFIED_AS: [person / company / startup / academic / app / band / film / book / nonprofit / event / other]
+VERDICT: [Very Likely Notable | Likely Notable | Borderline | Likely Not Notable | Very Likely Not Notable]
+CONFIDENCE: [integer 0-100]
+CATEGORY_STANDARD: [e.g. GNG + BLP]
+
+BEST_EVIDENCE:
+[numbered sources, one per line]
+
+WEAK_EVIDENCE:
+[plain text, one item per line]
+
+BIAS_ASSESSMENT:
+[one plain prose paragraph]
+
+REASONING:
+[one plain prose paragraph]
+
+BOTTOM_LINE:
+[1-2 plain sentences]
+
+WHAT_WOULD_HELP:
+[plain prose — omit this section entirely if verdict is Very Likely Notable or Likely Notable with confidence 75 or above]
+
+If and only if the topic is genuinely ambiguous, respond with just this line:
+CLARIFY: [short clarifying question]`;
+
+let history = [];
+let busy    = false;
+
+const nameInput  = document.getElementById('name-input');
+const checkBtn   = document.getElementById('check-btn');
+const resultArea = document.getElementById('result-area');
+
+function lock(v) {
+  busy = v;
+  checkBtn.disabled = v;
+  nameInput.disabled = v;
+}
+
+async function callClaude(messages) {
+  const res = await fetch('/api/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: 'claude-sonnet-4-20250514',
+      max_tokens: 1400,
+      system: SYSTEM_PROMPT,
+      tools: [{ type: 'web_search_20250305', name: 'web_search' }],
+      messages
+    })
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err?.error?.message || 'API error ' + res.status);
+  }
+  return res.json();
+}
+
+function parseBlocks(text) {
+  const out = {};
+  const parts = text.split(/^([A-Z][A-Z_]+):\s*/m);
+  for (let i = 1; i < parts.length - 1; i += 2) {
+    out[parts[i].trim()] = parts[i + 1] ? parts[i + 1].trim() : '';
+  }
+  return out;
+}
+
+function badgeClass(verdict) {
+  if (!verdict) return 'badge-bl';
+  const v = verdict.toLowerCase();
+  if (v.includes('very likely notable')) return 'badge-vln';
+  if (v.includes('likely notable'))      return 'badge-ln';
+  if (v.includes('borderline'))          return 'badge-bl';
+  if (v.includes('very likely not'))     return 'badge-vlnn';
+  if (v.includes('likely not'))          return 'badge-lnn';
+  return 'badge-bl';
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\*\*/g,'');
+}
+
+function renderEvidence(text) {
+  if (!text) return '';
+  return text.split('\n').map(l => l.trim()).filter(Boolean).map(line => {
+    const m = line.match(/^(\d+)\.\s+(.+?)\.\s+(Reliability\s+\d\/5.+?)\.\s+(.+)$/i);
+    if (m) return `<div class="source-item">
+      <div class="source-name">${m[1]}. ${esc(m[2])}</div>
+      <div class="source-scores">${esc(m[3])}</div>
+      <div class="source-why">${esc(m[4])}</div>
+    </div>`;
+    const m2 = line.match(/^(\d+)\.\s+(.+)$/);
+    if (m2) return `<div class="source-item"><div class="source-name">${m2[1]}. ${esc(m2[2])}</div></div>`;
+    return `<div class="source-item">${esc(line)}</div>`;
+  }).join('');
+}
+
+function renderWeak(text) {
+  if (!text) return '';
+  return text.split('\n').map(l => l.trim()).filter(Boolean).map(line =>
+    `<div class="weak-item"><div class="weak-dot"></div><div>${esc(line.replace(/^[-*•]\s*/,''))}</div></div>`
+  ).join('');
+}
+
+function section(label, content) {
+  if (!content || !content.trim()) return '';
+  return `<div class="divider"></div><div class="section-label">${label}</div><div class="section-body">${content}</div>`;
+}
+
+function renderResult(text) {
+  const clarifyOnly = text.match(/^CLARIFY:\s*(.+)$/m);
+  const blocks = parseBlocks(text);
+
+  if (clarifyOnly && !blocks.VERDICT) {
+    resultArea.innerHTML = `
+      <div class="clarify-card">
+        <div class="clarify-q">${esc(clarifyOnly[1])}</div>
+        <div class="clarify-row">
+          <input type="text" id="clarify-input" placeholder="Your answer…" autocomplete="off" />
+          <button id="clarify-submit">Send</button>
+        </div>
+      </div>`;
+    const ci = document.getElementById('clarify-input');
+    const cs = document.getElementById('clarify-submit');
+    ci.focus();
+    const send = () => {
+      if (!ci.value.trim()) return;
+      history.push({ role: 'user', content: ci.value.trim() });
+      runCheck();
+    };
+    cs.addEventListener('click', send);
+    ci.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+    return;
+  }
+
+  const verdict = blocks.VERDICT || 'Borderline';
+  const conf    = Math.min(100, Math.max(0, parseInt(blocks.CONFIDENCE) || 0));
+
+  resultArea.innerHTML = `
+    <div class="verdict-card">
+      <div class="verdict-header">
+        <div>
+          <div class="verdict-topic">${esc(blocks.TOPIC || (history[0] && history[0].content) || '')}</div>
+          ${blocks.IDENTIFIED_AS ? `<div class="verdict-type">${esc(blocks.IDENTIFIED_AS)}${blocks.CATEGORY_STANDARD ? ' · ' + esc(blocks.CATEGORY_STANDARD) : ''}</div>` : ''}
+        </div>
+        <span class="verdict-badge ${badgeClass(verdict)}">${esc(verdict)}</span>
+      </div>
+      <div class="confidence-row">
+        <span class="conf-label">Confidence</span>
+        <div class="conf-track"><div class="conf-fill" id="cbar"></div></div>
+        <span class="conf-pct">${conf}%</span>
+      </div>
+      ${blocks.BOTTOM_LINE ? `<div class="bottom-line">${esc(blocks.BOTTOM_LINE)}</div>` : ''}
+      ${section('Best evidence', renderEvidence(blocks.BEST_EVIDENCE))}
+      ${section('Discounted / weak evidence', renderWeak(blocks.WEAK_EVIDENCE))}
+      ${section('PR & bias assessment', blocks.BIAS_ASSESSMENT ? `<p>${esc(blocks.BIAS_ASSESSMENT)}</p>` : '')}
+      ${section('Reasoning', blocks.REASONING ? `<p>${esc(blocks.REASONING)}</p>` : '')}
+      ${blocks.WHAT_WOULD_HELP ? section('What would strengthen the case', `<p>${esc(blocks.WHAT_WOULD_HELP)}</p>`) : ''}
+    </div>
+    <button class="new-search-btn" id="reset-btn">← New search</button>`;
+
+  requestAnimationFrame(() => setTimeout(() => {
+    const bar = document.getElementById('cbar');
+    if (bar) bar.style.width = conf + '%';
+  }, 60));
+
+  document.getElementById('reset-btn').addEventListener('click', () => {
+    history = [];
+    resultArea.innerHTML = '';
+    nameInput.value = '';
+    nameInput.disabled = false;
+    checkBtn.disabled = false;
+    nameInput.focus();
+  });
+}
+
+async function runCheck() {
+  lock(true);
+  resultArea.innerHTML = `<div class="loading-state"><div class="spinner"></div><span>Searching and evaluating sources…</span></div>`;
+
+  try {
+    let msgs = [...history];
+    let data = await callClaude(msgs);
+
+    while (data.stop_reason === 'tool_use') {
+      const toolUses = data.content.filter(b => b.type === 'tool_use');
+      msgs = [
+        ...msgs,
+        { role: 'assistant', content: data.content },
+        { role: 'user', content: toolUses.map(b => ({
+            type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(b.input)
+          }))
+        }
+      ];
+      data = await callClaude(msgs);
+    }
+
+    history.push({ role: 'assistant', content: data.content });
+    const text = data.content.filter(b => b.type === 'text').map(b => b.text).join('\n');
+    renderResult(text);
+  } catch (err) {
+    resultArea.innerHTML = `<div class="error-msg">Error: ${err.message}</div>`;
+    lock(false);
+    return;
+  }
+  lock(false);
+}
+
+function submit() {
+  const val = nameInput.value.trim();
+  if (!val || busy) return;
+  history = [{ role: 'user', content: val }];
+  runCheck();
+}
+
+checkBtn.addEventListener('click', submit);
+nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+nameInput.focus();
+</script>
+</body>
+</html>
